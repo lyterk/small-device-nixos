@@ -1,5 +1,7 @@
 # nix-config
 
+*Copied from an unused and dead branch by josqu4red [here](https://github.com/josqu4red/nix-config/tree/83e317e0654acb3f8368778816dd15892c03beb4)*
+
 NixOS configurations for various Linux devices.
 
 ## Features
