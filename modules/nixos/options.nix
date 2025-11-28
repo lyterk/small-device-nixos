@@ -31,7 +31,7 @@ in with types; {
         options = {
           stateVersion = mkOption {
             description = "Default stateVersion";
-            default = "22.05";
+            default = "25.05";
             type = str;
           };
           system = mkOption {

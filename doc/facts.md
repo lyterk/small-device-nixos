@@ -52,7 +52,7 @@ string
 
 
 *Default:*
-` "22.05" `
+` "25.05" `
 
 *Declared by:*
  - [nix-config/modules/nixos/options\.nix](https://github.com/josqu4red/nix-config/tree/main/modules/nixos/options.nix)
@@ -262,7 +262,7 @@ string
 
 
 *Default:*
-` "22.05" `
+` "25.05" `
 
 *Declared by:*
  - [nix-config/modules/nixos/options\.nix](https://github.com/josqu4red/nix-config/tree/main/modules/nixos/options.nix)

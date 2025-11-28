@@ -1,56 +1,97 @@
 { inputs, ... }:
 let
   inherit (inputs) self home-manager nixpkgs;
+  inherit (self) outputs;
 
-  inherit (builtins) concatStringsSep hashString map match pathExists split substring;
-  inherit (nixpkgs.lib) filterAttrs nameValuePair nixosSystem optional optionalAttrs;
-  inherit (nixpkgs.lib.misc) mergeAttrsWithFunc;
-  inherit (nixpkgs.lib.lists) flatten isList remove unique;
-  inherit (nixpkgs.lib.attrsets) concatMapAttrs genAttrs listToAttrs mapAttrs;
+  inherit (builtins)
+    attrNames
+    attrValues
+    listToAttrs
+    pathExists
+    ;
+  inherit (nixpkgs.lib)
+    nixosSystem
+    filterAttrs
+    flatten
+    genAttrs
+    nameValuePair
+    optional
+    ;
   inherit (home-manager.lib) homeManagerConfiguration;
+in
+rec {
+  systems = [
+    "aarch64-linux"
+    "x86_64-linux"
+  ];
+  forAllSystems = genAttrs systems;
 
-  secrets = import ../secrets/build;
+  ifExists = path: optional (pathExists path) path;
 
-  ifExists = path:
-    optional (pathExists path) path;
+  mkSystem =
+    {
+      hostname,
+      users ? [ ],
+      pkgs,
+    }:
+    nixosSystem {
+      inherit pkgs;
+      specialArgs = { inherit inputs outputs hostname; };
+      modules =
+        attrValues (import ../modules/system)
+        ++ ifExists ../hosts/${hostname}
+        ++ map (u: ../users/${u}) users;
+    };
 
-  forAllSystems = genAttrs [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
+  hostUsers =
+    host:
+    attrNames (
+      filterAttrs (_n: v: v.isNormalUser) outputs.nixosConfigurations.${host}.config.users.users
+    );
 
-  filterSystem = system: (filterAttrs (k: v: (match ".*-${system}" v.system) == []));
-
-  machineId = hostname: hashString "md5" hostname;
-
-  macAddress = hostname: let
-    idEnd = substring 26 6 (machineId hostname);
-    firstBytes = "02:de:ad";
-    lastBytes = concatStringsSep ":" (remove "" (flatten (split "([[:alnum:]]{2})" idEnd)));
-  in concatStringsSep ":" [firstBytes lastBytes];
-
-  setDefaults = mergeAttrsWithFunc (a: b: if isList(a) then (unique (a ++ b)) else b);
-
-  expandFacts = facts: mapAttrs (hostname: v: setDefaults facts.defaults v) facts.hosts;
-
-  buildNixosConfigs = mapAttrs (hostname: hostFacts: let
-    pkgsCross = optionalAttrs (hostFacts.system == "aarch64-linux")
-                  { pkgsCross = self.legacyPackages.x86_64-linux.pkgsCross.aarch64-multiplatform; };
-  in nixosSystem {
-      pkgs = self.legacyPackages.${hostFacts.system};
-      specialArgs = { inherit self inputs hostname hostFacts secrets; } // pkgsCross;
-      modules = [ self.nixosModules.default ../secrets/build/facts.nix ]
-                ++ ifExists ../hosts/${hostname}
-                ++ map (u: ../users/${u}) hostFacts.users;
-    }
+  mapHomes = listToAttrs (
+    flatten (
+      map (
+        hostname:
+        map (
+          username:
+          nameValuePair "${username}@${hostname}" (mkHome {
+            inherit username hostname;
+          })
+        ) (hostUsers hostname)
+      ) (attrNames outputs.nixosConfigurations)
+    )
   );
 
-  buildHomeConfigs = concatMapAttrs (hostname: v: let
-    pkgs = self.legacyPackages.${v.system};
-  in listToAttrs (map (username:
-      nameValuePair "${username}@${hostname}" (homeManagerConfiguration {
-        inherit pkgs;
-        extraSpecialArgs = { inherit inputs username; inherit (v) stateVersion; };
-        modules = [ ../users/${username}/home.nix ]
-                  ++ ifExists ../users/${username}/${hostname}.nix;
-      })
-    ) v.users)
-  );
-in { inherit buildHomeConfigs buildNixosConfigs expandFacts filterSystem forAllSystems machineId macAddress; }
+  mkHome =
+    {
+      username,
+      hostname ? null,
+      pkgs ? outputs.nixosConfigurations.${hostname}.pkgs,
+      features ? [ ],
+    }:
+    homeManagerConfiguration {
+      inherit pkgs;
+      extraSpecialArgs = {
+        inherit
+          inputs
+          outputs
+          hostname
+          username
+          features
+          ;
+      };
+      modules = [
+        {
+          home = {
+            inherit username;
+            homeDirectory = "/home/${username}";
+            stateVersion = "25.05";
+          };
+        }
+        ../users/${username}/home.nix
+      ]
+      ++ attrValues (import ../modules/home)
+      ++ ifExists ../users/${username}/${hostname}.nix;
+    };
+}
